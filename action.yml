@@ -107,7 +107,19 @@ runs:
         INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
       run: |
         title="title=Codecov Test Analytics"
-        first_element='<([A-Za-z_][^[:space:]/>]*)'
+        # Classify by actual elements: one record per tag, ignoring comments, CDATA, declarations and closing tags.
+        classify='
+          BEGIN { RS = "<" }
+          NR == 1 { next }
+          until != "" { if (index($0, until)) until = ""; next }
+          /^!--/ { if (!index($0, "-->")) until = "-->"; next }
+          /^!\[CDATA\[/ { if (!index($0, "]]>")) until = "]]>"; next }
+          /^[?!\/]/ { next }
+          { sub(/[ \t\r\n\/>].*/, "") }
+          root == "" { root = $0; if (root != "testsuites" && root != "testsuite") exit; kind = "empty"; next }
+          $0 == "testcase" { kind = "junit"; exit }
+          END { print kind }
+        '
         shopt -s nocasematch
         files=""
         count=0
@@ -118,13 +130,10 @@ runs:
             fi
             continue
           fi
-          start=$(head -c 4096 "$file" | tr -d '\0')
-          [[ "$start" =~ $first_element ]] || continue
-          case "${BASH_REMATCH[1]}" in
-            testsuites|testsuite) ;;
-            *) continue ;;
-          esac
-          if ! grep -Eq '<testcase([[:space:]/>]|$)' "$file"; then
+          kind=$(LC_ALL=C awk "$classify" "$file")
+          if [ -z "$kind" ]; then
+            continue
+          elif [ "$kind" = "empty" ]; then
             echo "::warning $title::Skipped '$file' because it contains no test cases."
           elif [[ "$file" == *,* ]]; then
             echo "::warning $title::Skipped '$file' because the official Codecov action does not support commas in file paths."
