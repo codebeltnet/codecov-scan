@@ -2,14 +2,19 @@ name: Analyze with Codecov
 description: An opinionated action slightly tweaked from the original that scan and upload your project to Codecov.
 inputs:
   token:
-    description: The Codecov generated token.
-    required: true
+    description: The Codecov upload token. Required unless use-oidc is true, in which case it is ignored.
+    required: false
+    default: ''
+  use-oidc:
+    description: Authenticate with Codecov using GitHub OpenID Connect.
+    required: false
+    default: 'false'
   repository:
     description: The fully qualified name of the repository, including owner, e.g. codebeltnet/savvyio.
     required: true
   configuration:
-    description: The path to the Codecov Yaml file. Default is .codecov/.codecov.yml.
-    required: true
+    description: The path to the Codecov YAML file. Default is .codecov/codecov.yml.
+    required: false
     default: '.codecov/codecov.yml'
   branch:
     description: The reporting branch on Codecov. Omit to retain automatic detection.
@@ -26,6 +31,43 @@ inputs:
 runs:
   using: composite
   steps:
+    # Bash is already a prerequisite of codecov/codecov-action, so this adds no new requirement for callers.
+    - name: Validate authentication
+      shell: bash
+      env:
+        INPUT_USE_OIDC: ${{ inputs.use-oidc }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+      run: |
+        fail() {
+          echo "::error title=Codecov authentication::$1"
+          exit 1
+        }
+
+        case "$INPUT_USE_OIDC" in
+          true)
+            # The official action skips OIDC for forks and continues with a token or no authentication at all.
+            if [ -n "$HEAD_REPOSITORY" ] && [ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+              fail "OIDC is not supported for pull requests from forks. Skip this job for forked pull requests."
+            fi
+            if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || [ -z "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then
+              fail "use-oidc is true but GitHub did not provide an OIDC endpoint. Grant 'id-token: write' to the job, or to the calling job when using a reusable workflow."
+            fi
+            echo "Authenticating with Codecov using GitHub OIDC."
+            ;;
+          false)
+            # The official action also reads the CODECOV_TOKEN environment variable.
+            token="$INPUT_TOKEN$CODECOV_TOKEN"
+            if [ -z "${token//[[:space:]]/}" ]; then
+              fail "No Codecov upload token was provided. Supply the token input (CODECOV_TOKEN secret), or set use-oidc to true and grant 'id-token: write'. Secrets are unavailable to pull requests from forks and Dependabot."
+            fi
+            echo "Authenticating with Codecov using an upload token."
+            ;;
+          *)
+            fail "use-oidc must be 'true' or 'false'."
+            ;;
+        esac
+
     - name: Download all artifacts
       uses: actions/download-artifact@v8
       with:
@@ -35,7 +77,8 @@ runs:
     - name: Codecov Scanner
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
-        token: ${{ inputs.token }}
+        use_oidc: ${{ inputs.use-oidc }}
+        token: ${{ inputs.use-oidc != 'true' && inputs.token || '' }}
         slug: ${{ inputs.repository }}
         codecov_yml_path: ${{ inputs.configuration }}
         directory: ${{ github.workspace }}/artifacts
