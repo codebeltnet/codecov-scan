@@ -25,11 +25,13 @@ uses: codebeltnet/codecov-scan@v1
 
 ```yaml
 with:
-  # The Codecov generated token.
+  # The Codecov upload token. Required unless use-oidc is true.
   token:
+  # Authenticate with GitHub OpenID Connect instead of an upload token.
+  use-oidc: false
   # The fully qualified name of the repository.
   repository:
-  # The path to the Codecov Yaml file.
+  # The path to the Codecov YAML file.
   configuration: '.codecov/codecov.yml'
   # Optional reporting identity. Omit to retain automatic detection.
   branch: ''
@@ -41,13 +43,50 @@ with:
 
 For post-release coverage, check out the exact released commit before calling this action, then set `branch: main` and `commit` to that released SHA. These optional inputs map to the official Codecov action's `override_branch` and `override_commit`. They do not change checkout. Omitting them preserves automatic detection.
 
+### Authentication
+
+| `use-oidc` | `token` | Result |
+|---|---|---|
+| `false` (default) | supplied | The upload token is used. |
+| `false` (default) | missing | The action fails before uploading. |
+| `true` | supplied or missing | OIDC is used and any token is ignored. |
+
+OIDC is recommended for new consumers because it needs no long-lived secret. The job must grant `id-token: write`. There is no fallback between the two methods.
+
+The official Codecov action does not use OIDC for pull requests from forks, so this action rejects that combination. Skip the job for forks, and for Dependabot unless its run has been granted the permission or secret it needs.
+
+### Prerequisites
+
+The official Codecov action needs `bash`, `git`, `curl` and `gpg` on the runner. Check out the repository and upload coverage as `TestResults*` artifacts in the same workflow run before calling this action.
+
 ### Outputs
 
 This action has no outputs.
 
 ## Examples
 
-### Push coverage reports to Codecov
+### Push coverage reports to Codecov with OIDC
+
+```yaml
+jobs:
+  codecov:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: codebeltnet/git-checkout@v1
+
+      - name: Run CodeCov Analysis
+        uses: codebeltnet/codecov-scan@v1
+        with:
+          use-oidc: true
+          repository: codebeltnet/savvyio
+          fail-on-error: true
+```
+
+### Push coverage reports to Codecov with an upload token
 
 ```yaml
 steps:
@@ -57,6 +96,8 @@ steps:
       token: ${{ secrets.CODECOV_TOKEN }}
       repository: codebeltnet/savvyio
 ```
+
+To migrate, grant `id-token: write` on the job, set `use-oidc: true` and remove `token`.
 
 ### Sample workflow for .NET Class Library
 
