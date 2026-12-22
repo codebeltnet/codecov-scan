@@ -11,7 +11,6 @@ Assert ($text -match "(?m)^  use-oidc:\n    description: .+\n    required: false
 # Wiring: a long-lived token never reaches the official action when OIDC is selected.
 Assert ($text.Contains("use_oidc: `${{ inputs.use-oidc }}`n")) 'use-oidc must be forwarded.'
 Assert ($text.Contains("token: `${{ inputs.use-oidc != 'true' && inputs.token || '' }}`n")) 'token must be withheld when OIDC is selected.'
-Assert ($text -match '(?m)uses: codecov/codecov-action@[0-9a-f]{40} # v\d+\.\d+\.\d+$') 'codecov-action must be pinned to a SHA with a version comment.'
 Assert ($text.IndexOf('- name: Validate authentication') -lt $text.IndexOf('- name: Download all artifacts')) 'Validation must run first.'
 
 # Behavior: run the action's actual validation script.

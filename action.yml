@@ -75,7 +75,7 @@ runs:
         pattern: TestResults*
 
     - name: Codecov Scanner
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      uses: codecov/codecov-action@v7
       with:
         use_oidc: ${{ inputs.use-oidc }}
         token: ${{ inputs.use-oidc != 'true' && inputs.token || '' }}
