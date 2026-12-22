@@ -1,0 +1,43 @@
+name: Action Contracts
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify action contract
+        shell: pwsh
+        run: ./tests/Test-ActionContract.ps1
+
+      # This job has no id-token permission, so both calls must be rejected before anything is uploaded.
+      - id: missing-token
+        name: Reject missing token
+        continue-on-error: true
+        uses: ./
+        with:
+          repository: ${{ github.repository }}
+      - id: missing-permission
+        name: Reject OIDC without permission
+        continue-on-error: true
+        uses: ./
+        with:
+          repository: ${{ github.repository }}
+          use-oidc: true
+      - name: Verify rejections
+        shell: pwsh
+        env:
+          MISSING_TOKEN: ${{ steps.missing-token.outcome }}
+          MISSING_PERMISSION: ${{ steps.missing-permission.outcome }}
+        run: |
+          if ($env:MISSING_TOKEN -ne 'failure') { throw "A missing token must be rejected; outcome: $env:MISSING_TOKEN" }
+          if ($env:MISSING_PERMISSION -ne 'failure') { throw "OIDC without id-token: write must be rejected; outcome: $env:MISSING_PERMISSION" }
