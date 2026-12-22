@@ -123,6 +123,13 @@ $discoveryCases = @(
      Found = @('artifacts/TestResults/TEST-a.xml') }
   @{ Name = 'usable next to unusable reports'; Files = @{ 'TestResults/a.junit.xml' = $junit; 'TestResults/b.junit.xml' = ''; 'TestResults/c.junit.xml' = '<testsuites><testsuite tests="0" /></testsuites>'; 'TestResults/d,e.junit.xml' = $junit }
      Found = @('artifacts/TestResults/a.junit.xml'); Warnings = "b.junit.xml' because it is empty", "c.junit.xml' because it contains no test cases", 'does not support commas' }
+  @{ Name = 'markup in comments and CDATA'; Files = @{
+      'TestResults/a.xml' = "<!-- <environment> -->`n<!DOCTYPE testsuites>`n<testsuites><testsuite><system-out><![CDATA[<b>]]></system-out><testcase name=`"b`" /></testsuite></testsuites>"
+      'TestResults/b.xml' = '<testsuite><!-- <testcase name="example"/> --></testsuite>'
+      'TestResults/c.xml' = '<testsuite><system-out><![CDATA[<i><testcase name="example"/>]]></system-out></testsuite>'
+      'TestResults/d.xml' = '<!-- <testsuite><testcase /> --><CoverageSession />' }
+     Found = @('artifacts/TestResults/a.xml'); Warnings = "b.xml' because it contains no test cases", "c.xml' because it contains no test cases" }
+  @{ Name = 'commented test case only'; Files = @{ 'TestResults/a.junit.xml' = '<testsuite><!-- <testcase name="example"/> --></testsuite>' }; Found = @(); Warnings = 'no test cases' }
   @{ Name = 'coverage and TRX only'; Files = $other; Found = @() }
   @{ Name = 'empty reports only'; Files = $other + @{ 'TestResults/a.junit.xml' = ''; 'TestResults/b.xml' = '<testsuites />' }; Found = @(); Warnings = 'is empty', 'no test cases' }
   @{ Name = 'no artifacts'; Files = @{}; Found = @() }
