@@ -18,6 +18,14 @@ Assert ($text.IndexOf('- name: Validate authentication') -lt $text.IndexOf('- na
 $run = [regex]::Match($text, '(?m)^    - name: Validate authentication\n(?:      .*\n)*?      run: \|\n(?<run>(?:(?:        .*)?\n)+)').Groups['run'].Value
 Assert ($run.Length -gt 0) 'Missing action step: Validate authentication'
 
+# The cases below set these variables themselves, so assert that the action binds them to the right values.
+$bindings = [regex]::Match($text, '(?m)^    - name: Validate authentication\n(?:      .*\n)*?      env:\n(?<env>(?:        .*\n)+)').Groups['env'].Value
+foreach ($binding in @(
+  'INPUT_USE_OIDC: ${{ inputs.use-oidc }}'
+  'INPUT_TOKEN: ${{ inputs.token }}'
+  'HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}'
+)) { Assert ($bindings.Contains("        $binding`n")) "The validation step must bind $binding." }
+
 # On Windows a bare bash can resolve to WSL; the runner uses the one that ships with Git.
 $bash = 'bash'
 if ($IsWindows) {
