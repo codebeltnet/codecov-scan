@@ -28,21 +28,31 @@ inputs:
     description: Fail the action when Codecov reports an upload or processing error. Default is false.
     required: false
     default: 'false'
+  upload-test-results:
+    description: Upload test results to Codecov Test Analytics.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
     # Bash is already a prerequisite of codecov/codecov-action, so this adds no new requirement for callers.
-    - name: Validate authentication
+    - name: Validate authentication and configuration
       shell: bash
       env:
         INPUT_USE_OIDC: ${{ inputs.use-oidc }}
         INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_UPLOAD_TEST_RESULTS: ${{ inputs.upload-test-results }}
         HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
       run: |
         fail() {
-          echo "::error title=Codecov authentication::$1"
+          echo "::error title=${2:-Codecov authentication}::$1"
           exit 1
         }
+
+        case "$INPUT_UPLOAD_TEST_RESULTS" in
+          true|false) ;;
+          *) fail "upload-test-results must be 'true' or 'false'." "Codecov configuration" ;;
+        esac
 
         case "$INPUT_USE_OIDC" in
           true)
@@ -74,14 +84,80 @@ runs:
         path: ${{ github.workspace }}/artifacts
         pattern: TestResults*
 
-    - name: Codecov Scanner
+    - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v7
       with:
         use_oidc: ${{ inputs.use-oidc }}
         token: ${{ inputs.use-oidc != 'true' && inputs.token || '' }}
         slug: ${{ inputs.repository }}
+        report_type: coverage
         codecov_yml_path: ${{ inputs.configuration }}
         directory: ${{ github.workspace }}/artifacts
+        override_branch: ${{ inputs.branch }}
+        override_commit: ${{ inputs.commit }}
+        fail_ci_if_error: ${{ inputs.fail-on-error }}
+
+    # The Codecov CLI succeeds when it finds no test results, even with fail_ci_if_error, and its file name patterns
+    # can match coverage reports. Select JUnit XML by root element and upload exactly those files.
+    - name: Find test results
+      id: test-results
+      if: ${{ inputs.upload-test-results == 'true' }}
+      shell: bash
+      env:
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: |
+        title="title=Codecov Test Analytics"
+        first_element='<([A-Za-z_][^[:space:]/>]*)'
+        shopt -s nocasematch
+        files=""
+        count=0
+        while IFS= read -r -d '' file; do
+          if [ ! -s "$file" ]; then
+            if [[ "${file##*/}" == *junit* ]]; then
+              echo "::warning $title::Skipped '$file' because it is empty."
+            fi
+            continue
+          fi
+          start=$(head -c 4096 "$file" | tr -d '\0')
+          [[ "$start" =~ $first_element ]] || continue
+          case "${BASH_REMATCH[1]}" in
+            testsuites|testsuite) ;;
+            *) continue ;;
+          esac
+          if ! grep -Eq '<testcase([[:space:]/>]|$)' "$file"; then
+            echo "::warning $title::Skipped '$file' because it contains no test cases."
+          elif [[ "$file" == *,* ]]; then
+            echo "::warning $title::Skipped '$file' because the official Codecov action does not support commas in file paths."
+          else
+            files="$files${files:+,}$file"
+            count=$((count + 1))
+          fi
+        done < <(find artifacts -type f -iname '*.xml' -print0)
+
+        if [ "$count" -eq 0 ]; then
+          message="upload-test-results is true but the TestResults* artifacts contain no JUnit XML report with test cases. Codecov accepts only JUnit XML; TRX is not supported. Generate JUnit XML files and include them in the artifacts."
+          if [ "$INPUT_FAIL_ON_ERROR" = "true" ]; then
+            echo "::error $title::$message"
+            exit 1
+          fi
+          echo "::warning $title::$message"
+          exit 0
+        fi
+        echo "Found $count JUnit XML report(s) with test cases."
+        echo "files=$files" >> "$GITHUB_OUTPUT"
+
+    - name: Upload test results to Codecov Test Analytics
+      if: ${{ steps.test-results.outputs.files != '' }}
+      uses: codecov/codecov-action@v7
+      with:
+        use_oidc: ${{ inputs.use-oidc }}
+        token: ${{ inputs.use-oidc != 'true' && inputs.token || '' }}
+        slug: ${{ inputs.repository }}
+        report_type: test_results
+        codecov_yml_path: ${{ inputs.configuration }}
+        directory: ${{ github.workspace }}/artifacts
+        files: ${{ steps.test-results.outputs.files }}
+        disable_search: true
         override_branch: ${{ inputs.branch }}
         override_commit: ${{ inputs.commit }}
         fail_ci_if_error: ${{ inputs.fail-on-error }}
