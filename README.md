@@ -1,6 +1,6 @@
 # Analyze with Codecov
 
-Upload coverage reports to Codecov. Leverages the official [codecov-action](https://github.com/codecov/codecov-action) pre-configured specifically for the majority.
+Upload coverage reports and, optionally, test results to Codecov. Leverages the official [codecov-action](https://github.com/codecov/codecov-action) pre-configured specifically for the majority.
 
 > This action is part of the Codebelt umbrella and ensures a consistent way of: 
 > 
@@ -39,9 +39,39 @@ with:
   # Forwarded to the official action's fail_ci_if_error input.
   # Existing callers retain the default false.
   fail-on-error: false
+  # Upload test results to Codecov Test Analytics in addition to coverage.
+  upload-test-results: false
 ```
 
-For post-release coverage, check out the exact released commit before calling this action, then set `branch: main` and `commit` to that released SHA. These optional inputs map to the official Codecov action's `override_branch` and `override_commit`. They do not change checkout. Omitting them preserves automatic detection.
+For post-release coverage, check out the exact released commit before calling this action, then set `branch: main` and `commit` to that released SHA. These optional inputs map to the official Codecov action's `override_branch` and `override_commit`. They do not change checkout. Omitting them preserves automatic detection. Both apply to coverage and test results.
+
+### Coverage and Test Analytics
+
+Coverage shows which code your tests execute. [Test Analytics](https://docs.codecov.com/docs/test-analytics) shows how the tests themselves perform: failures, flakiness and duration. They are separate uploads and need separate reports.
+
+| | Coverage | Test Analytics |
+|---|---|---|
+| Uploaded | Always | When `upload-test-results: true` |
+| Reports | [Formats supported by Codecov](https://docs.codecov.com/docs/supported-report-formats), e.g. OpenCover XML | JUnit XML only; TRX is not supported |
+| Selected by | The official action's file name patterns | Every `*.xml` file with a JUnit root element and at least one test case |
+
+Both uploads read the same `TestResults*` artifacts, which are downloaded once, and share authentication, reporting identity and `fail-on-error`. OpenCover, TRX and JUnit files can be mixed. Avoid `coverage` in JUnit file names, because the coverage upload matches on that word.
+
+Empty reports, reports without test cases and paths containing a comma are skipped with a warning. When no usable report remains, the action fails if `fail-on-error` is `true`; otherwise it warns and skips the upload. Coverage is uploaded first and is not affected. Verify in your own workflow that each test suite produced its report.
+
+A successful run means that Codecov accepted the upload. Codecov processes it afterwards.
+
+#### Generate JUnit XML with .NET
+
+With the `xunit.v3` 4.x package and Microsoft.Testing.Platform, no extra package is needed:
+
+```shell
+dotnet test --results-directory TestResults -- --report-xunit-junit
+```
+
+This writes a `*.junit.xml` file for each test project. In `xunit.v3` 3.2 the options are `--report-junit --report-junit-filename <name>.junit.xml`; set the file name, because the default extension there is not `.xml`.
+
+To report failing tests as well, upload the artifacts and run the Codecov job even when tests fail, for example with `if: ${{ !cancelled() }}`.
 
 ### Authentication
 
@@ -57,7 +87,7 @@ The official Codecov action does not use OIDC for pull requests from forks, so t
 
 ### Prerequisites
 
-The official Codecov action needs `bash`, `git`, `curl` and `gpg` on the runner. Check out the repository and upload coverage as `TestResults*` artifacts in the same workflow run before calling this action.
+The official Codecov action needs `bash`, `git`, `curl` and `gpg` on the runner. Check out the repository and upload the reports as `TestResults*` artifacts in the same workflow run before calling this action.
 
 ### Outputs
 
@@ -86,6 +116,19 @@ jobs:
           fail-on-error: true
 ```
 
+### Push coverage and test results to Codecov with OIDC
+
+```yaml
+steps:
+  - name: Run CodeCov Analysis
+    uses: codebeltnet/codecov-scan@v1
+    with:
+      use-oidc: true
+      repository: codebeltnet/savvyio
+      upload-test-results: true
+      fail-on-error: true
+```
+
 ### Push coverage reports to Codecov with an upload token
 
 ```yaml
@@ -96,6 +139,8 @@ steps:
       token: ${{ secrets.CODECOV_TOKEN }}
       repository: codebeltnet/savvyio
 ```
+
+Add `upload-test-results: true` to include test results; the same token is used.
 
 To migrate, grant `id-token: write` on the job, set `use-oidc: true` and remove `token`.
 
